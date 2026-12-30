@@ -125,8 +125,6 @@ function App() {
   }, [version, user, org]);
   async function register(id) {
     const cancelId = mine.get(id);
-    if (cancelId && !window.confirm("Cancel your registration for this event?"))
-      return;
     setBusy(true);
     notify("");
     try {
@@ -439,6 +437,7 @@ function Event({
   open,
 }) {
   const [item, setItem] = useState(event);
+  const [confirming, setConfirming] = useState(false);
   const [rows, setRows] = useState(null);
   const [count, setCount] = useState(null);
   const [error, setError] = useState("");
@@ -516,16 +515,33 @@ function Event({
           )
         )}
         <div className="row">
-          {!org && (
-            <button
-              className="primary"
-              disabled={busy || (!registered && state !== "Open")}
-              onClick={() => register(id)}
-            >
-              {label}
-            </button>
+          {!org && registered && confirming ? (
+            <>
+              <button
+                className="primary"
+                disabled={busy}
+                onClick={() => register(id)}
+              >
+                {busy ? "Cancelling…" : "Confirm cancellation"}
+              </button>
+              <button disabled={busy} onClick={() => setConfirming(false)}>
+                Keep registration
+              </button>
+            </>
+          ) : (
+            !org && (
+              <button
+                className="primary"
+                disabled={busy || (!registered && state !== "Open")}
+                onClick={() =>
+                  registered ? setConfirming(true) : register(id)
+                }
+              >
+                {label}
+              </button>
+            )
           )}
-          {open && (
+          {open && !confirming && (
             <button disabled={busy} onClick={open}>
               {org ? "View participants" : "Details"}
             </button>

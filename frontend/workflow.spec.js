@@ -77,11 +77,11 @@ test("registration, limits, synchronization and organizer roster", async ({
   expect(posts).toBe(2);
   await page.getByLabel("Role").selectOption("Student");
   await button("My Registrations").click();
-  page.once("dialog", (dialog) => dialog.dismiss());
   await button("Cancel registration").click();
+  await button("Keep registration").click();
   await expect(button("Cancel registration")).toBeEnabled();
-  page.once("dialog", (dialog) => dialog.accept());
   await button("Cancel registration").click();
+  await button("Confirm cancellation").click();
   await expect(page.getByText("No events to display.")).toBeVisible();
   await button("Dashboard").click();
   const workshop = page.locator("article").filter({ hasText: "Workshop" });

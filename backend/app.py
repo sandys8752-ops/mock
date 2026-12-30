@@ -161,16 +161,20 @@ def cancel_registration(registration_id):
 
     # Match the original booking so a delayed retry cannot delete a rebooking.
     try:
-        deleted = (
-            supabase.table("registrations").delete()
-            .eq("id", str(registration_id))
-            .eq("user_id", user_id)
-            .eq("event_id", event_id)
-            .execute()
-        )
-        if not deleted.data:
+        booking = {"id": str(registration_id), "user_id": user_id, "event_id": event_id}
+        try:
+            deleted = supabase.table("registrations").delete().match(booking).execute()
+            if deleted.data:
+                return jsonify(deleted.data[0])
+        except APIError as error:
+            if error.code != "42501":
+                raise
+
+        # Row-level security can silently filter DELETE while allowing SELECT.
+        existing = supabase.table("registrations").select("id").match(booking).limit(1).execute()
+        if not existing.data:
             return jsonify(error="No matching registration found."), 404
-        return jsonify(deleted.data[0])
+        return jsonify(error="Supabase blocked cancellation. Your registration is still active."), 403
     except APIError as error:
         return api_error(error)
 
