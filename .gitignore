@@ -1,0 +1,31 @@
+# Python bytecode and virtual environments
+__pycache__/
+*.py[cod]
+*.pyd
+.Python
+venv/
+.venv/
+env/
+
+# Local environment variables and secrets
+.env
+.env.*
+!.env.example
+
+# Editor and agent-local files
+.vscode/
+.idea/
+.agents/
+.claude/
+.aider-desk/
+skills-lock.json
+
+# Build, test, and OS files
+build/
+dist/
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+Thumbs.db
+.DS_Store
