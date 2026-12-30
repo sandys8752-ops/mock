@@ -36,6 +36,15 @@ function App() {
   const [org, setOrg] = useState(/^\/organizer\/?$/.test(location.pathname));
   const [view, navigate] = useState(0);
   const [user, setUser] = useState(localStorage.studentId || demo);
+  const [students, setStudents] = useState({
+    [demo]: "Asha (demo)",
+    "de000000-0000-4000-8000-000000000004": "Rahul (demo)",
+  });
+  function chooseStudent(id) {
+    localStorage.studentId = id;
+    setUser(id);
+    go(view === 3 ? 0 : view);
+  }
   const [owner, setOwner] = useState("");
   const [events, setEvents] = useState([]);
   const [mine, setMine] = useState([]);
@@ -193,9 +202,27 @@ function App() {
               </select>
             </label>
           ) : (
-            <button disabled={busy} onClick={() => go(3)}>
-              {user === demo ? "Demo student" : user} · Change student
-            </button>
+            <label>
+              Student{" "}
+              <select
+                aria-label="Choose student"
+                disabled={busy}
+                value={user}
+                onChange={(e) =>
+                  e.target.value === "manual"
+                    ? go(3)
+                    : chooseStudent(e.target.value)
+                }
+              >
+                {Object.entries(students).map(([id, label]) => (
+                  <option key={id} value={id}>
+                    {label}
+                  </option>
+                ))}
+                {!students[user] && <option value={user}>{user}</option>}
+                <option value="manual">Enter another student ID…</option>
+              </select>
+            </label>
           )}
           {loading && view !== 3 ? (
             <p>Loading campus events…</p>
@@ -208,9 +235,7 @@ function App() {
               onSubmit={(e) => {
                 e.preventDefault();
                 const id = e.target.elements.student.value.trim().toLowerCase();
-                localStorage.studentId = id;
-                setUser(id);
-                go(0);
+                chooseStudent(id);
               }}
             >
               <h1>Student Profile</h1>
@@ -249,6 +274,7 @@ function App() {
                     </select>
                   )}
                   <Event
+                    setStudents={setStudents}
                     key={detail}
                     id={detail}
                     org={org}
@@ -328,6 +354,7 @@ function App() {
                   <div className="grid">
                     {shown.map((e) => (
                       <Event
+                        setStudents={setStudents}
                         key={e.id}
                         event={e}
                         org={org}
@@ -393,6 +420,7 @@ function exportRoster(rows) {
   setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 }
 function Event({
+  setStudents,
   event,
   id = event?.id,
   org,
@@ -415,12 +443,21 @@ function Event({
         if (c.signal.aborted) return;
         setItem(data);
         setRows(people);
+        // Reuse roster data because Flask has no student directory endpoint.
+        setStudents((previous) => {
+          const next = { ...previous };
+          for (const { user_id, user } of people) {
+            if (["attendee", "student"].includes(user?.role?.toLowerCase()))
+              next[user_id] ??= user.email || user_id;
+          }
+          return next;
+        });
       })
       .catch((e) => {
         if (!c.signal.aborted) setError(e.message);
       });
     return () => c.abort();
-  }, [id, event]);
+  }, [id, event, setStudents]);
   if (!item) return <p>{error || "Loading details…"}</p>;
   const count = rows?.length;
   const state = error ? "Unavailable" : rows ? status(item, count) : "Checking";

@@ -127,3 +127,34 @@ test("profile survives refocus, malformed lists recover and mismatched writes fa
   await page.getByRole("button", { name: "Register", exact: true }).click();
   await expect(page.getByRole("status")).toContainText("Could not verify");
 });
+
+test("student dropdown switches registrations and remembers the selection", async ({
+  page,
+}) => {
+  const rahul = "de000000-0000-4000-8000-000000000004";
+  await page.route("**/api/**", (route) => {
+    const url = new URL(route.request().url());
+    const json =
+      url.pathname === "/api/events"
+        ? [{ id: "e", title: "Workshop", capacity: 3 }]
+        : url.searchParams.get("user_id") === rahul
+          ? [{ id: "r", event_id: "e", user_id: rahul }]
+          : [];
+    return route.fulfill({
+      json,
+      headers: { "access-control-allow-origin": "*" },
+    });
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "My Registrations" }).click();
+  await expect(page.getByText("No events to display.")).toBeVisible();
+  const select = page.getByLabel("Choose student");
+  await select.selectOption({ label: "Rahul (demo)" });
+  await expect(
+    page.getByRole("button", { name: "Registered", exact: true }),
+  ).toBeDisabled();
+  await page.reload();
+  await expect(select).toHaveValue(rahul);
+  await select.selectOption("manual");
+  await expect(page.locator('input[name="student"]')).toHaveValue(rahul);
+});
