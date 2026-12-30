@@ -11,16 +11,25 @@ test("registration, limits, synchronization and organizer roster", async ({
   }));
   let rows = [],
     posts = 0;
+  let cancellationAttempts = 0;
+  let eventReads = 0;
   await page.route("**/api/**", async (route) => {
     const req = route.request();
     const path = new URL(req.url()).pathname.slice(5);
     const headers = { "access-control-allow-origin": "*" };
+    if (path === "events") eventReads++;
     if (req.method() === "DELETE") {
       expect(path).toBe("registrations/1");
       expect(req.postDataJSON()).toEqual({
         event_id: "0",
         user_id: rows[0].user_id,
       });
+      if (++cancellationAttempts === 1)
+        return route.fulfill({
+          headers,
+          status: 403,
+          json: { error: "Supabase blocked cancellation." },
+        });
       return route.fulfill({ headers, json: rows.pop() });
     }
     if (req.method() === "POST") {
@@ -80,6 +89,11 @@ test("registration, limits, synchronization and organizer roster", async ({
   await button("Cancel registration").click();
   await button("Keep registration").click();
   await expect(button("Cancel registration")).toBeEnabled();
+  await button("Cancel registration").click();
+  const readsBeforeCancel = eventReads;
+  await button("Confirm cancellation").click();
+  await expect(page.getByRole("alert")).toContainText("Supabase blocked");
+  expect(eventReads).toBe(readsBeforeCancel);
   await button("Cancel registration").click();
   await button("Confirm cancellation").click();
   await expect(page.getByText("No events to display.")).toBeVisible();

@@ -140,11 +140,13 @@ function App() {
         cancelId,
       );
       notify(cancelId ? "Registration cancelled." : "Registration confirmed.");
+      reload();
     } catch (e) {
+      if (cancelId) return e.message;
       notify(e.message + " Check My Registrations before retrying.");
+      reload();
     } finally {
       setBusy(false);
-      reload();
     }
   }
   return (
@@ -438,6 +440,7 @@ function Event({
 }) {
   const [item, setItem] = useState(event);
   const [confirming, setConfirming] = useState(false);
+  const [cancelError, setCancelError] = useState("");
   const [rows, setRows] = useState(null);
   const [count, setCount] = useState(null);
   const [error, setError] = useState("");
@@ -514,13 +517,21 @@ function Event({
             </>
           )
         )}
+        {cancelError && <p role="alert">{cancelError}</p>}
         <div className="row">
           {!org && registered && confirming ? (
             <>
               <button
                 className="primary"
                 disabled={busy}
-                onClick={() => register(id)}
+                onClick={async () => {
+                  setCancelError("");
+                  const failure = await register(id);
+                  if (failure) {
+                    setCancelError(failure);
+                    setConfirming(false);
+                  }
+                }}
               >
                 {busy ? "Cancelling…" : "Confirm cancellation"}
               </button>
