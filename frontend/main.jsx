@@ -47,7 +47,7 @@ function App() {
   }
   const [owner, setOwner] = useState("");
   const [events, setEvents] = useState([]);
-  const [mine, setMine] = useState([]);
+  const [mine, setMine] = useState(new Map());
   const [query, search] = useState("");
   const [filter, setFilter] = useState("");
   const [requestedPage, setPage] = useState(0);
@@ -63,8 +63,7 @@ function App() {
   ];
   const current = owners.includes(owner) ? owner : owners[0];
   const owned = org ? events.filter((e) => e.organizer_id === current) : events;
-  const list =
-    view === 2 && !org ? owned.filter((e) => mine.includes(e.id)) : owned;
+  const list = view === 2 && !org ? owned.filter((e) => mine.has(e.id)) : owned;
   const filtered = list.filter(
     (e) =>
       e.title.toLowerCase().includes(query.toLowerCase()) &&
@@ -113,7 +112,7 @@ function App() {
       .then(([rows, registrations]) => {
         if (!signal.aborted) {
           setEvents(rows);
-          setMine(registrations.map((r) => r.event_id));
+          setMine(new Map(registrations.map((r) => [r.event_id, r.id])));
         }
       })
       .catch((e) => {
@@ -125,14 +124,24 @@ function App() {
     return () => controller.abort();
   }, [version, user, org]);
   async function register(id) {
+    const cancelId = mine.get(id);
+    if (cancelId && !window.confirm("Cancel your registration for this event?"))
+      return;
     setBusy(true);
     notify("");
     try {
-      await request("registrations", new AbortController().signal, {
-        user_id: user,
-        event_id: id,
-      });
-      notify("Registration confirmed.");
+      await request(
+        cancelId
+          ? "registrations/" + encodeURIComponent(cancelId)
+          : "registrations",
+        new AbortController().signal,
+        {
+          user_id: user,
+          event_id: id,
+        },
+        cancelId,
+      );
+      notify(cancelId ? "Registration cancelled." : "Registration confirmed.");
     } catch (e) {
       notify(e.message + " Check My Registrations before retrying.");
     } finally {
@@ -278,7 +287,7 @@ function App() {
                     key={detail}
                     id={detail}
                     org={org}
-                    registered={mine.includes(detail)}
+                    registered={mine.has(detail)}
                     register={register}
                     busy={busy}
                   />
@@ -305,7 +314,7 @@ function App() {
                             org
                               ? owned.filter((e) => status(e, 0) === "Closed")
                                   .length
-                              : mine.length,
+                              : mine.size,
                           ],
                         ].map(([label, n]) => (
                           <section key={label}>
@@ -358,7 +367,7 @@ function App() {
                         key={e.id}
                         event={e}
                         org={org}
-                        registered={mine.includes(e.id)}
+                        registered={mine.has(e.id)}
                         register={register}
                         busy={busy}
                         open={() => {
@@ -431,6 +440,7 @@ function Event({
 }) {
   const [item, setItem] = useState(event);
   const [rows, setRows] = useState(null);
+  const [count, setCount] = useState(null);
   const [error, setError] = useState("");
   const [q, search] = useState("");
   useEffect(() => {
@@ -439,10 +449,11 @@ function Event({
       event || request("events/" + encodeURIComponent(id), c.signal),
       request(roster(id), c.signal),
     ])
-      .then(([data, people]) => {
+      .then(([data, { people, count }]) => {
         if (c.signal.aborted) return;
         setItem(data);
         setRows(people);
+        setCount(count);
         // Reuse roster data because Flask has no student directory endpoint.
         setStudents((previous) => {
           const next = { ...previous };
@@ -459,10 +470,10 @@ function Event({
     return () => c.abort();
   }, [id, event, setStudents]);
   if (!item) return <p>{error || "Loading details…"}</p>;
-  const count = rows?.length;
+
   const state = error ? "Unavailable" : rows ? status(item, count) : "Checking";
   const label = registered
-    ? "Registered"
+    ? "Cancel registration"
     : state === "Open"
       ? "Register"
       : state;
@@ -495,7 +506,11 @@ function Event({
                     " seats left"}
               </p>
               {item.capacity > 0 && (
-                <progress max={item.capacity} value={count} />
+                <progress
+                  max={item.capacity}
+                  value={Math.max(0, item.capacity - count)}
+                  aria-label="Remaining seats"
+                />
               )}
             </>
           )
@@ -504,7 +519,7 @@ function Event({
           {!org && (
             <button
               className="primary"
-              disabled={busy || label !== "Register"}
+              disabled={busy || (!registered && state !== "Open")}
               onClick={() => register(id)}
             >
               {label}

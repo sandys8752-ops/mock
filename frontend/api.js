@@ -1,5 +1,5 @@
 const base = (import.meta.env.VITE_API_URL || "").trim().replace(/\/+$/, "");
-export async function request(path, signal, body) {
+export async function request(path, signal, body, cancelId) {
   if (
     !/^https:\/\/[^/?#]+$/.test(base) &&
     !/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(base)
@@ -9,7 +9,7 @@ export async function request(path, signal, body) {
     signal: AbortSignal.any([signal, AbortSignal.timeout(90000)]),
     credentials: "omit",
     cache: "no-store",
-    method: body ? "POST" : "GET",
+    method: cancelId ? "DELETE" : body ? "POST" : "GET",
     headers: body ? { "Content-Type": "application/json" } : {},
     body: JSON.stringify(body),
   });
@@ -18,12 +18,17 @@ export async function request(path, signal, body) {
     throw Error(data?.error || "API request failed (" + response.status + ")");
   if (body) {
     if (
-      response.status !== 201 ||
+      response.status !== (cancelId ? 200 : 201) ||
+      (cancelId && data?.id !== cancelId) ||
       !data?.id ||
       data.event_id !== body.event_id ||
       data.user_id !== body.user_id
     )
-      throw Error("Could not verify the saved registration.");
+      throw Error(
+        cancelId
+          ? "Could not verify cancellation."
+          : "Could not verify the saved registration.",
+      );
   } else if (path.startsWith("events/") && !path.endsWith("/registrations")) {
     if (!validEvent(data) || path !== "events/" + encodeURIComponent(data.id))
       throw Error("Invalid event details");
@@ -35,6 +40,15 @@ export async function request(path, signal, body) {
         : !data.every((row) => row?.id && row.event_id && row.user_id)
     )
       throw Error("Invalid data returned by the API");
+    if (path.startsWith("events/") && path.endsWith("/registrations")) {
+      const total = Number(response.headers.get("X-Registration-Count"));
+      return {
+        people: data,
+        count: Number.isSafeInteger(total)
+          ? Math.max(data.length, total)
+          : data.length,
+      };
+    }
   }
   return data;
 }

@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+﻿import { test, expect } from "@playwright/test";
 test("registration, limits, synchronization and organizer roster", async ({
   page,
 }) => {
@@ -15,6 +15,14 @@ test("registration, limits, synchronization and organizer roster", async ({
     const req = route.request();
     const path = new URL(req.url()).pathname.slice(5);
     const headers = { "access-control-allow-origin": "*" };
+    if (req.method() === "DELETE") {
+      expect(path).toBe("registrations/1");
+      expect(req.postDataJSON()).toEqual({
+        event_id: "0",
+        user_id: rows[0].user_id,
+      });
+      return route.fulfill({ headers, json: rows.pop() });
+    }
     if (req.method() === "POST") {
       posts++;
       expect(req.headers()["content-type"]).toBe("application/json");
@@ -55,7 +63,7 @@ test("registration, limits, synchronization and organizer roster", async ({
   await button("Register").click();
   await expect(page.getByRole("status")).toContainText("Already registered");
   await button("Register").click();
-  await expect(button("Registered")).toBeDisabled();
+  await expect(button("Cancel registration")).toBeEnabled();
   await button("My Registrations").click();
   await expect(
     page.getByText("0 of 1 seats left", { exact: false }),
@@ -67,6 +75,20 @@ test("registration, limits, synchronization and organizer roster", async ({
   await button("Export CSV").click();
   expect((await download).suggestedFilename()).toBe("participants.csv");
   expect(posts).toBe(2);
+  await page.getByLabel("Role").selectOption("Student");
+  await button("My Registrations").click();
+  page.once("dialog", (dialog) => dialog.dismiss());
+  await button("Cancel registration").click();
+  await expect(button("Cancel registration")).toBeEnabled();
+  page.once("dialog", (dialog) => dialog.accept());
+  await button("Cancel registration").click();
+  await expect(page.getByText("No events to display.")).toBeVisible();
+  await button("Dashboard").click();
+  const workshop = page.locator("article").filter({ hasText: "Workshop" });
+  await expect(workshop).toContainText("1 of 1 seats left");
+  await button("Register").click();
+  await expect(workshop).toContainText("0 of 1 seats left");
+  expect(posts).toBe(3);
 });
 test("live Render read-only smoke", async ({ page }) => {
   test.skip(!process.env.LIVE);
@@ -82,8 +104,8 @@ test("live Render read-only smoke", async ({ page }) => {
   await page.getByLabel("Role").selectOption("Student");
   await page.getByRole("button", { name: "My Registrations" }).click();
   await expect(
-    page.getByRole("button", { name: "Registered" }).first(),
-  ).toBeDisabled({ timeout: 20000 });
+    page.getByRole("button", { name: "Cancel registration" }).first(),
+  ).toBeEnabled({ timeout: 20000 });
 });
 
 test("profile survives refocus, malformed lists recover and mismatched writes fail", async ({
@@ -95,6 +117,14 @@ test("profile survives refocus, malformed lists recover and mismatched writes fa
     const req = route.request();
     const url = new URL(req.url());
     const headers = { "access-control-allow-origin": "*" };
+    if (req.method() === "DELETE") {
+      expect(path).toBe("registrations/1");
+      expect(req.postDataJSON()).toEqual({
+        event_id: "0",
+        user_id: rows[0].user_id,
+      });
+      return route.fulfill({ headers, json: rows.pop() });
+    }
     if (req.method() === "POST") {
       expect(req.postDataJSON().user_id).toBe(id);
       return route.fulfill({
@@ -151,8 +181,8 @@ test("student dropdown switches registrations and remembers the selection", asyn
   const select = page.getByLabel("Choose student");
   await select.selectOption({ label: "Rahul (demo)" });
   await expect(
-    page.getByRole("button", { name: "Registered", exact: true }),
-  ).toBeDisabled();
+    page.getByRole("button", { name: "Cancel registration", exact: true }),
+  ).toBeEnabled();
   await page.reload();
   await expect(select).toHaveValue(rahul);
   await select.selectOption("manual");

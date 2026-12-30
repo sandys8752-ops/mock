@@ -1,6 +1,7 @@
 """Public event and registration API backed by Supabase."""
 
 import os
+from uuid import UUID
 
 from dotenv import load_dotenv
 from flask import Flask, jsonify, request
@@ -24,7 +25,8 @@ supabase: Client | None = (
 def allow_cross_origin_requests(response):
     # Public API: permit browser clients from any origin. Credentials are not enabled.
     response.headers["Access-Control-Allow-Origin"] = "*"
-    response.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
+    response.headers["Access-Control-Allow-Methods"] = "GET, POST, DELETE, OPTIONS"
+    response.headers["Access-Control-Expose-Headers"] = "X-Registration-Count"
     response.headers["Access-Control-Allow-Headers"] = "Content-Type"
     return response
 
@@ -54,6 +56,7 @@ def index():
         "GET /api/events",
         "GET /api/events/<id>",
         "POST /api/registrations",
+        "DELETE /api/registrations/<id>",
         "GET /api/me/registrations?user_id=<uuid>",
         "GET /api/events/<id>/registrations",
     ]})
@@ -144,6 +147,34 @@ def create_registration():
         return api_error(error)
 
 
+@app.delete("/api/registrations/<uuid:registration_id>")
+def cancel_registration(registration_id):
+    unavailable = database_not_configured()
+    if unavailable:
+        return unavailable
+    body = request.get_json(silent=True)
+    try:
+        user_id = str(UUID(str(body["user_id"])))
+        event_id = str(UUID(str(body["event_id"])))
+    except (KeyError, TypeError, ValueError):
+        return jsonify(error="Valid user_id and event_id are required."), 400
+
+    # Match the original booking so a delayed retry cannot delete a rebooking.
+    try:
+        deleted = (
+            supabase.table("registrations").delete()
+            .eq("id", str(registration_id))
+            .eq("user_id", user_id)
+            .eq("event_id", event_id)
+            .execute()
+        )
+        if not deleted.data:
+            return jsonify(error="No matching registration found."), 404
+        return jsonify(deleted.data[0])
+    except APIError as error:
+        return api_error(error)
+
+
 @app.get("/api/me/registrations")
 def my_registrations():
     unavailable = database_not_configured()
@@ -169,12 +200,13 @@ def event_registrations(event_id):
         event = supabase.table("events").select("id").eq("id", event_id).limit(1).execute()
         if not event.data:
             return jsonify({"error": "Event not found."}), 404
-        registrations = (
+        result = (
             supabase.table("registrations")
-            .select("*")
+            .select("*", count="exact")
             .eq("event_id", event_id)
             .execute()
-        ).data
+        )
+        registrations = result.data
         user_ids = list({row["user_id"] for row in registrations if row.get("user_id")})
         users = []
         if user_ids:
@@ -184,7 +216,11 @@ def event_registrations(event_id):
             {**row, "user": users_by_id.get(row.get("user_id"))}
             for row in registrations
         ]
-        return jsonify(attendees)
+        response = jsonify(attendees)
+        response.headers["X-Registration-Count"] = str(
+            result.count if result.count is not None else len(attendees)
+        )
+        return response
     except APIError as error:
         return api_error(error)
 
