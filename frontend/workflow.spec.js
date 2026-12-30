@@ -1,0 +1,87 @@
+import { test, expect } from "@playwright/test";
+test("registration, limits, synchronization and organizer roster", async ({
+  page,
+}) => {
+  const events = ["Workshop", "Full class", "Closed class"].map((title, i) => ({
+    id: String(i),
+    title,
+    organizer_id: "org",
+    capacity: i === 1 ? 0 : 1,
+    status: i === 2 ? "closed" : "open",
+  }));
+  let rows = [],
+    posts = 0;
+  await page.route("**/api/**", async (route) => {
+    const req = route.request();
+    const path = new URL(req.url()).pathname.slice(5);
+    const headers = { "access-control-allow-origin": "*" };
+    if (req.method() === "POST") {
+      posts++;
+      expect(req.headers()["content-type"]).toBe("application/json");
+      expect(req.postDataJSON()).toEqual({
+        user_id: "de000000-0000-4000-8000-000000000003",
+        event_id: "0",
+      });
+      if (posts === 1)
+        return route.fulfill({
+          headers,
+          status: 409,
+          json: { error: "Already registered" },
+        });
+      rows = [
+        { id: "1", ...req.postDataJSON(), user: { email: "demo@example.com" } },
+      ];
+      return route.fulfill({ headers, status: 201, json: rows[0] });
+    }
+    return route.fulfill({
+      headers,
+      json:
+        path === "events"
+          ? events
+          : path === "events/0"
+            ? events[0]
+            : ["me/registrations", "events/0/registrations"].includes(path)
+              ? rows
+              : [],
+    });
+  });
+  await page.goto("/");
+  const button = (name) => page.getByRole("button", { name, exact: true });
+  await expect(button("Full")).toBeDisabled();
+  await expect(button("Closed")).toBeDisabled();
+  await button("Explore Events").last().click();
+  await page.getByPlaceholder("Search events").fill("Workshop");
+  await button("Details").click();
+  await button("Register").click();
+  await expect(page.getByRole("status")).toContainText("Already registered");
+  await button("Register").click();
+  await expect(button("Registered")).toBeDisabled();
+  await button("My Registrations").click();
+  await expect(
+    page.getByText("0 of 1 seats left", { exact: false }),
+  ).toBeVisible();
+  await page.getByLabel("Role").selectOption("Organizer");
+  await button("View participants").first().click();
+  await expect(page.getByText(/demo@example.com/)).toBeVisible();
+  const download = page.waitForEvent("download");
+  await button("Export CSV").click();
+  expect((await download).suggestedFilename()).toBe("participants.csv");
+  expect(posts).toBe(2);
+});
+test("live Render read-only smoke", async ({ page }) => {
+  test.skip(!process.env.LIVE);
+  test.setTimeout(120000);
+  await page.setViewportSize({ width: 375, height: 810 });
+  await page.goto("/organizer");
+  await expect(page.locator("progress").first()).toBeVisible({
+    timeout: 95000,
+  });
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(375);
+  await page.getByLabel("Role").selectOption("Student");
+  await page.getByRole("button", { name: "My Registrations" }).click();
+  await expect(
+    page.getByRole("button", { name: "Registered" }).first(),
+  ).toBeDisabled({ timeout: 20000 });
+});
