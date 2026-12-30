@@ -85,3 +85,45 @@ test("live Render read-only smoke", async ({ page }) => {
     page.getByRole("button", { name: "Registered" }).first(),
   ).toBeDisabled({ timeout: 20000 });
 });
+
+test("profile survives refocus, malformed lists recover and mismatched writes fail", async ({
+  page,
+}) => {
+  let invalid = true;
+  const id = "de000000-0000-4000-8000-000000000004";
+  await page.route("**/api/**", (route) => {
+    const req = route.request();
+    const url = new URL(req.url());
+    const headers = { "access-control-allow-origin": "*" };
+    if (req.method() === "POST") {
+      expect(req.postDataJSON().user_id).toBe(id);
+      return route.fulfill({
+        headers,
+        status: 201,
+        json: { id: "1", event_id: "wrong", user_id: id },
+      });
+    }
+    return route.fulfill({
+      headers,
+      json:
+        url.pathname === "/api/events"
+          ? invalid
+            ? [null]
+            : [{ id: "workshop", title: "Workshop", capacity: null }]
+          : [],
+    });
+  });
+  await page.goto("/");
+  await expect(page.getByRole("alert")).toContainText("Invalid data");
+  invalid = false;
+  await page.getByText("Retry").click();
+  await page.getByText("Profile", { exact: true }).click();
+  const input = page.locator('input[name="student"]');
+  await input.fill(id.toUpperCase());
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(input).toHaveValue(id.toUpperCase());
+  await page.getByText("Use student ID").click();
+  await expect(page.getByText(/Unlimited seats/)).toBeVisible();
+  await page.getByRole("button", { name: "Register", exact: true }).click();
+  await expect(page.getByRole("status")).toContainText("Could not verify");
+});

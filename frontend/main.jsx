@@ -33,7 +33,7 @@ const organizer = [
 const demo = "de000000-0000-4000-8000-000000000003";
 const size = 6;
 function App() {
-  const [org, setOrg] = useState(location.pathname === "/organizer");
+  const [org, setOrg] = useState(/^\/organizer\/?$/.test(location.pathname));
   const [view, navigate] = useState(0);
   const [user, setUser] = useState(localStorage.studentId || demo);
   const [owner, setOwner] = useState("");
@@ -41,7 +41,7 @@ function App() {
   const [mine, setMine] = useState([]);
   const [query, search] = useState("");
   const [filter, setFilter] = useState("");
-  const [page, setPage] = useState(0);
+  const [requestedPage, setPage] = useState(0);
   const [selected, select] = useState("");
   const [version, refresh] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -61,8 +61,16 @@ function App() {
       e.title.toLowerCase().includes(query.toLowerCase()) &&
       (!filter || e.status?.toLowerCase() === filter),
   );
+  const page = Math.max(
+    0,
+    Math.min(requestedPage, Math.ceil(filtered.length / size) - 1),
+  );
   const shown = filtered.slice(page * size, (page + 1) * size);
-  const detail = selected || (org && view === 2 ? owned[0]?.id : null);
+  const detail = owned.some((e) => e.id === selected)
+    ? selected
+    : org && view === 2
+      ? owned[0]?.id
+      : null;
   const reload = () => refresh((n) => n + 1);
   function go(index) {
     navigate(index);
@@ -74,11 +82,11 @@ function App() {
   }
   useEffect(() => {
     const focus = () => {
-      if (!document.hidden) reload();
+      if (!document.hidden && view !== 3 && !busy) reload();
     };
     window.addEventListener("focus", focus);
     return () => window.removeEventListener("focus", focus);
-  }, []);
+  }, [view, busy]);
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
@@ -189,9 +197,9 @@ function App() {
               {user === demo ? "Demo student" : user} · Change student
             </button>
           )}
-          {loading ? (
+          {loading && view !== 3 ? (
             <p>Loading campus events…</p>
-          ) : error ? (
+          ) : error && view !== 3 ? (
             <p role="alert">
               {error} <button onClick={reload}>Retry</button>
             </p>
@@ -199,7 +207,7 @@ function App() {
             <form
               onSubmit={(e) => {
                 e.preventDefault();
-                const id = e.target.elements.student.value.trim();
+                const id = e.target.elements.student.value.trim().toLowerCase();
                 localStorage.studentId = id;
                 setUser(id);
                 go(0);
@@ -404,6 +412,7 @@ function Event({
       request(roster(id), c.signal),
     ])
       .then(([data, people]) => {
+        if (c.signal.aborted) return;
         setItem(data);
         setRows(people);
       })

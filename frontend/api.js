@@ -16,10 +16,36 @@ export async function request(path, signal, body) {
   const data = await response.json().catch(() => null);
   if (!response.ok)
     throw Error(data?.error || "API request failed (" + response.status + ")");
-  if (body || /^events\/[^/]+$/.test(path)) {
-    if (!data?.id) throw Error("Invalid API response");
-  } else if (!Array.isArray(data)) throw Error("Expected a list from the API");
+  if (body) {
+    if (
+      response.status !== 201 ||
+      !data?.id ||
+      data.event_id !== body.event_id ||
+      data.user_id !== body.user_id
+    )
+      throw Error("Could not verify the saved registration.");
+  } else if (path.startsWith("events/") && !path.endsWith("/registrations")) {
+    if (!validEvent(data) || path !== "events/" + encodeURIComponent(data.id))
+      throw Error("Invalid event details");
+  } else {
+    if (!Array.isArray(data)) throw Error("Expected a list from the API");
+    if (
+      path === "events"
+        ? !data.every(validEvent)
+        : !data.every((row) => row?.id && row.event_id && row.user_id)
+    )
+      throw Error("Invalid data returned by the API");
+  }
   return data;
+}
+function validEvent(event) {
+  return (
+    typeof event?.id === "string" &&
+    typeof event.title === "string" &&
+    (event.status == null || typeof event.status === "string") &&
+    (event.capacity == null ||
+      (Number.isInteger(event.capacity) && event.capacity >= 0))
+  );
 }
 export const roster = (id) =>
   "events/" + encodeURIComponent(id) + "/registrations";
